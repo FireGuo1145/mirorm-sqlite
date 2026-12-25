@@ -1,6 +1,6 @@
 # mirorm-sqlite
 
-Official **CGO-powered embedded SQLite 3** driver for [MirORM](https://github.com/FireGuo1145/mirorm).
+Official **embedded native C SQLite 3** driver for [MirORM](https://github.com/FireGuo1145/mirorm).
 
 Compiles the official SQLite 3 amalgamation (`csrc/sqlite3.c`) and C bridge (`csrc/mirorm_sqlite_bridge.c`) automatically during `ccb build` / `ccb run` / `ccb test` and links them directly into your Mirelia executable — zero subprocesses, real in-process `sqlite3*` ACID transactions, and `:memory:` support.
 

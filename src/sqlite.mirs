@@ -1,11 +1,11 @@
 // src/sqlite.mirs
-// MirORM 官方 SQLite 3 CGO 驱动（内嵌编译 sqlite3.c，零子进程、原生进程内微秒级执行）
+// MirORM 官方 SQLite 3 原生 C 驱动（内嵌编译 sqlite3.c，零子进程、原生进程内微秒级执行）
 
 import { StringBuilder } from "std/str";
 import { Error, ERR_IO } from "std/err";
 import { Driver } from "github.com/FireGuo1145/mirorm/driver";
 
-// 声明由 CCB CGO 自动编译并链接进可执行文件的 C 桥接函数
+// 声明由 CCB native 自动编译并链接进可执行文件的 C 桥接函数
 extern "C" fn mir_sqlite_open(path_cstr: i64) -> i64;
 extern "C" fn mir_sqlite_close(handle: i64) -> i64;
 extern "C" fn mir_sqlite_exec(req_ptr: i64) -> i64;

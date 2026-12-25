@@ -96,6 +96,6 @@ fn main() -> i64 {
     let (c2, _) = notes.count_all();
     if c2 != 0 { return fail("delete count == 0"); }
 
-    println("=== mirorm-sqlite (:memory: CGO sqlite3.c) ALL TESTS PASSED! ===");
+    println("=== mirorm-sqlite (:memory: Embedded sqlite3.c) ALL TESTS PASSED! ===");
     return 0;
 }

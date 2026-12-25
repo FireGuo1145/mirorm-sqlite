@@ -1,5 +1,5 @@
 // src/main.mirs
-// MirORM + mirorm-sqlite (CGO 内嵌 sqlite3.c) 端到端实战演示
+// MirORM + mirorm-sqlite (原生内嵌编译 sqlite3.c) 端到端实战演示
 
 import { println } from "std/io";
 import { Fs } from "std/fs";
@@ -9,7 +9,7 @@ import { TableSchema } from "github.com/FireGuo1145/mirorm/sql";
 import { Repo } from "github.com/FireGuo1145/mirorm/query";
 import { Sqlite } from "./sqlite";
 
-const DEMO_DB: []u8 = "/tmp/mirorm_cgo_demo.db";
+const DEMO_DB: []u8 = "/tmp/mirorm_sqlite_demo.db";
 
 fn insert_user(users: Repo, email: []u8, name: []u8, age: i64, active: bool) -> i64 | []u8 {
     var doc = JsonDoc.create();
@@ -45,7 +45,7 @@ fn try_transfer_order(orm: Orm, user_id: i64, amount: i64, simulate_error: bool)
 }
 
 fn main() -> i64 {
-    println("=== MirORM + mirorm-sqlite (Embedded CGO sqlite3.c) ===");
+    println("=== MirORM + mirorm-sqlite (Embedded Native sqlite3.c) ===");
     let _ = Fs.remove(DEMO_DB);
 
     // 1. 通过独立驱动包 mirorm-sqlite 打开原生 C SQLite3 连接，再注入数据库无关的 Orm 核心
@@ -137,6 +137,6 @@ fn main() -> i64 {
         println(`[6/6] Updated Alice: ${ajson.as_slice()}`);
     }
 
-    println("=== MirORM + Embedded SQLite3 CGO Demo PASSED! ===");
+    println("=== MirORM + Embedded SQLite3 Demo PASSED! ===");
     return 0;
 }
