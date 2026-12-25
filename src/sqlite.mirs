@@ -3,7 +3,7 @@
 
 import { StringBuilder } from "std/str";
 import { Error, ERR_IO } from "std/err";
-import { Driver } from "github.com/FireGuo1145/mirorm/driver";
+import { Driver, DIALECT_SQLITE } from "github.com/FireGuo1145/mirorm/driver";
 
 // 声明由 CCB native 自动编译并链接进可执行文件的 C 桥接函数
 extern "C" fn mir_sqlite_open(path_cstr: i64) -> i64;
@@ -22,6 +22,7 @@ export class Sqlite {
         if h == 0 {
             let empty_drv: Driver = Driver {
                 handle: 0,
+                dialect: DIALECT_SQLITE,
                 exec_fn: mir_sqlite_exec,
                 query_json_fn: mir_sqlite_query_json,
                 free_buf_fn: mir_sqlite_free,
@@ -32,6 +33,7 @@ export class Sqlite {
         }
         let drv: Driver = Driver {
             handle: h,
+            dialect: DIALECT_SQLITE,
             exec_fn: mir_sqlite_exec,
             query_json_fn: mir_sqlite_query_json,
             free_buf_fn: mir_sqlite_free,
