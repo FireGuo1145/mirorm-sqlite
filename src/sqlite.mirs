@@ -1,0 +1,48 @@
+// src/sqlite.mirs
+// MirORM 官方 SQLite 3 CGO 驱动（内嵌编译 sqlite3.c，零子进程、原生进程内微秒级执行）
+
+import { StringBuilder } from "std/str";
+import { Error, ERR_IO } from "std/err";
+import { Driver } from "github.com/FireGuo1145/mirorm/driver";
+
+// 声明由 CCB CGO 自动编译并链接进可执行文件的 C 桥接函数
+extern "C" fn mir_sqlite_open(path_cstr: i64) -> i64;
+extern "C" fn mir_sqlite_close(handle: i64) -> i64;
+extern "C" fn mir_sqlite_exec(req_ptr: i64) -> i64;
+extern "C" fn mir_sqlite_query_json(req_ptr: i64) -> i64;
+extern "C" fn mir_sqlite_free(ptr: i64) -> i64;
+extern "C" fn mir_sqlite_last_id(handle: i64) -> i64;
+
+export class Sqlite {
+    // 打开磁盘 SQLite3 数据库文件（支持 ":memory:" 内存库），返回通用 MirORM Driver
+    static fn open(db_path: []u8) -> (Driver, Error) {
+        var psb: StringBuilder = StringBuilder.of(db_path);
+        let h: i64 = mir_sqlite_open(psb.to_cstr());
+        psb.destroy();
+        if h == 0 {
+            let empty_drv: Driver = Driver {
+                handle: 0,
+                exec_fn: mir_sqlite_exec,
+                query_json_fn: mir_sqlite_query_json,
+                free_buf_fn: mir_sqlite_free,
+                last_id_fn: mir_sqlite_last_id,
+                close_fn: mir_sqlite_close
+            };
+            return (empty_drv, Error.new(ERR_IO, "mirorm-sqlite: failed to open SQLite database"));
+        }
+        let drv: Driver = Driver {
+            handle: h,
+            exec_fn: mir_sqlite_exec,
+            query_json_fn: mir_sqlite_query_json,
+            free_buf_fn: mir_sqlite_free,
+            last_id_fn: mir_sqlite_last_id,
+            close_fn: mir_sqlite_close
+        };
+        return (drv, Error.ok());
+    }
+
+    // 打开纯内存 SQLite3 数据库（极速单元测试神器！）
+    static fn memory() -> (Driver, Error) {
+        return Sqlite.open(":memory:");
+    }
+}

@@ -1,0 +1,142 @@
+// src/main.mirs
+// MirORM + mirorm-sqlite (CGO 内嵌 sqlite3.c) 端到端实战演示
+
+import { println } from "std/io";
+import { Fs } from "std/fs";
+import { JsonDoc } from "std/object";
+import { Orm } from "github.com/FireGuo1145/mirorm/mirorm";
+import { TableSchema } from "github.com/FireGuo1145/mirorm/sql";
+import { Repo } from "github.com/FireGuo1145/mirorm/query";
+import { Sqlite } from "./sqlite";
+
+const DEMO_DB: []u8 = "/tmp/mirorm_cgo_demo.db";
+
+fn insert_user(users: Repo, email: []u8, name: []u8, age: i64, active: bool) -> i64 | []u8 {
+    var doc = JsonDoc.create();
+    doc.set_str("email", email);
+    doc.set_str("name", name);
+    doc.set_i64("age", age);
+    doc.set_bool("active", active);
+    let (id, err) = users.create(doc);
+    if err.is_err() { return "INSERT failed"; }
+    return id;
+}
+
+// 演示进程内真实 SQLite BEGIN IMMEDIATE / ROLLBACK RAII 事务！
+fn try_transfer_order(orm: Orm, user_id: i64, amount: i64, simulate_error: bool) -> []u8 {
+    let (tx, berr) = orm.begin();
+    if berr.is_err() { return "begin_failed"; }
+
+    var order = JsonDoc.create();
+    order.set_i64("user_id", user_id);
+    order.set_str("item", "Mechanical Keyboard");
+    order.set_i64("amount_cents", amount);
+    let (_, ierr) = tx.insert_doc("orders", order);
+    if ierr.is_err() { return "insert_failed"; }
+
+    if simulate_error {
+        // 离开作用域自动触发 tx.drop() -> 直接在 sqlite3* 连接上执行 ROLLBACK！
+        return "rolled_back";
+    }
+
+    let cerr = tx.commit();
+    if cerr.is_err() { return "commit_failed"; }
+    return "committed";
+}
+
+fn main() -> i64 {
+    println("=== MirORM + mirorm-sqlite (Embedded CGO sqlite3.c) ===");
+    let _ = Fs.remove(DEMO_DB);
+
+    // 1. 通过独立驱动包 mirorm-sqlite 打开原生 C SQLite3 连接，再注入数据库无关的 Orm 核心
+    let (drv, derr) = Sqlite.open(DEMO_DB);
+    if derr.is_err() { println("[ERR] Sqlite.open failed"); return 1; }
+    var orm = Orm.open(drv);
+
+    // 2. 声明式建表
+    var users_schema = TableSchema.define("users");
+    users_schema.id();
+    users_schema.text_unique("email");
+    users_schema.text("name");
+    users_schema.integer_default("age", 18);
+    users_schema.boolean("active", true);
+    users_schema.timestamps();
+    if orm.migrate(users_schema).is_err() { println("[ERR] migrate users"); return 1; }
+
+    var orders_schema = TableSchema.define("orders");
+    orders_schema.id();
+    orders_schema.fk("user_id", "users", "id");
+    orders_schema.text("item");
+    orders_schema.integer("amount_cents");
+    orders_schema.timestamps();
+    if orm.migrate(orders_schema).is_err() { println("[ERR] migrate orders"); return 1; }
+    println("[1/6] Schema migrations OK (in-process C sqlite3)");
+
+    // 3. 插入数据（含单引号防注入 + 联合返回值 i64 | []u8）
+    var users = orm.repo("users");
+    let r1 = insert_user(users, "alice@mirelia.dev", "Alice", 26, true);
+    var alice_id = 0;
+    if r1 is i64 { alice_id = r1; }
+
+    let r2 = insert_user(users, "bob@mirelia.dev", "Bob O'Reilly", 34, true);
+    var bob_id = 0;
+    if r2 is i64 { bob_id = r2; }
+
+    let _r3 = insert_user(users, "charlie@mirelia.dev", "Charlie", 17, false);
+    println(`[2/6] Inserted users: Alice=#${alice_id}, Bob=#${bob_id}`);
+
+    // 4. 流式查询 + Row 点号访问
+    var q = orm.table("users");
+    q.where_gte("age", 18);
+    q.where_bool("active", true);
+    q.order_by_desc("age");
+    q.limit(10);
+
+    let (adults, qerr) = q.all();
+    if qerr.is_err() { println("[ERR] query adults"); return 1; }
+    println(`[3/6] Active adults (${adults.len()} rows):`);
+    var i = 0;
+    while i < adults.len() {
+        let (row, ok) = adults.get(i);
+        if ok {
+            let name: []u8 = row.name.str_or("?");
+            let age: i64 = row.get_i64_or("age", 0);
+            let email: []u8 = row.get_str_or("email", "");
+            println(`      - ${name} (age=${age}, email=${email})`);
+        }
+        i += 1;
+    }
+
+    // 5. 原生 SQLite 事务：先 RAII 自动回滚，再原子提交
+    let s1: []u8 = try_transfer_order(orm, alice_id, 99900, true);
+    var orders = orm.repo("orders");
+    let (cnt_rb, _) = orders.count_all();
+
+    let s2: []u8 = try_transfer_order(orm, alice_id, 59900, false);
+    let (cnt_ok, _) = orders.count_all();
+    println(`[4/6] Native SQLite RAII Tx: rollback(${s1}) -> orders=${cnt_rb}; commit(${s2}) -> orders=${cnt_ok}`);
+
+    // 6. INNER JOIN + JSON 导出
+    var jq = orm.table("orders");
+    jq.select("orders.id AS order_id, users.name AS buyer, orders.item, orders.amount_cents");
+    jq.inner_join("users", "orders.user_id", "users.id");
+    let (joined, jerr) = jq.all();
+    if jerr.is_err() { println("[ERR] join query"); return 1; }
+    let jjson = joined.to_json();
+    println(`[5/6] JOIN JSON: ${jjson.as_slice()}`);
+
+    // 7. 更新并验证
+    var patch = JsonDoc.create();
+    patch.set_i64("age", 27);
+    let _ = users.update_by_id(alice_id, patch);
+
+    let (alice_rows, _) = users.find_by_id(alice_id);
+    let (alice, aok) = alice_rows.first();
+    if aok {
+        let ajson = alice.to_json();
+        println(`[6/6] Updated Alice: ${ajson.as_slice()}`);
+    }
+
+    println("=== MirORM + Embedded SQLite3 CGO Demo PASSED! ===");
+    return 0;
+}

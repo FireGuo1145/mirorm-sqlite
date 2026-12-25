@@ -1,0 +1,30 @@
+{
+  "name": "github.com/FireGuo1145/mirorm-sqlite",
+  "version": "0.1.0",
+  "description": "Embedded SQLite 3 CGO driver for MirORM (compiles sqlite3.c directly and links into Mirelia)",
+  "repository": "https://github.com/FireGuo1145/mirorm-sqlite",
+  "entry": "src/main.mirs",
+  "root": "src",
+  "test_entry": "tests/test.mirs",
+  "opt": "O2",
+  "cgo": {
+    "sources": [
+      "csrc/sqlite3.c",
+      "csrc/mirorm_sqlite_bridge.c"
+    ],
+    "include_dirs": [
+      "csrc"
+    ],
+    "cflags": [
+      "-O2",
+      "-DSQLITE_THREADSAFE=0",
+      "-DSQLITE_OMIT_LOAD_EXTENSION",
+      "-DSQLITE_DQS=0"
+    ],
+    "libs": []
+  },
+  "dependencies": {},
+  "replace": {
+    "github.com/FireGuo1145/mirorm": "../mirorm"
+  }
+}

@@ -1,0 +1,101 @@
+// tests/test.mirs
+// mirorm-sqlite 端到端测试（使用 :memory: 纯内存 SQLite3，微秒级完成全部断言！）
+
+import { println } from "std/io";
+import { Str } from "std/str";
+import { JsonDoc } from "std/object";
+import { Orm } from "github.com/FireGuo1145/mirorm/mirorm";
+import { TableSchema } from "github.com/FireGuo1145/mirorm/sql";
+import { Sqlite } from "../src/sqlite";
+
+fn fail(msg: []u8) -> i64 {
+    println(`[FAIL] ${msg}`);
+    return 1;
+}
+
+fn aborted_tx(orm: Orm, uid: i64) -> void {
+    let (tx, err) = orm.begin();
+    if err.is_err() { return; }
+    var doc = JsonDoc.create();
+    doc.set_i64("user_id", uid);
+    doc.set_str("title", "Uncommitted Note");
+    let (_, _) = tx.insert_doc("notes", doc);
+    // 不调用 tx.commit()，离开作用域自动执行 SQLite ROLLBACK！
+}
+
+fn main() -> i64 {
+    let (drv, derr) = Sqlite.memory();
+    if derr.is_err() { return fail("Sqlite.memory()"); }
+    var orm = Orm.open(drv);
+
+    var s_users = TableSchema.define("users");
+    s_users.id();
+    s_users.text_unique("email");
+    s_users.text("name");
+    s_users.integer("score");
+    s_users.boolean("vip", false);
+    if orm.migrate(s_users).is_err() { return fail("migrate users"); }
+
+    var s_notes = TableSchema.define("notes");
+    s_notes.id();
+    s_notes.fk("user_id", "users", "id");
+    s_notes.text("title");
+    if orm.migrate(s_notes).is_err() { return fail("migrate notes"); }
+
+    var users = orm.repo("users");
+    var u1 = JsonDoc.create();
+    u1.set_str("email", "neo@matrix.io");
+    u1.set_str("name", "Neo O'Connor'; DROP TABLE users; --");
+    u1.set_i64("score", 95);
+    u1.set_bool("vip", true);
+    let (neo_id, e1) = users.create(u1);
+    if e1.is_err() || neo_id <= 0 { return fail("create u1"); }
+
+    // UNIQUE 约束拦截
+    var dup = JsonDoc.create();
+    dup.set_str("email", "neo@matrix.io");
+    dup.set_str("name", "Dup");
+    dup.set_i64("score", 1);
+    dup.set_bool("vip", false);
+    let (_, edup) = users.create(dup);
+    if !edup.is_err() { return fail("unique constraint must fail"); }
+
+    // 防注入读取校验
+    let (rows, _) = users.find_by_id(neo_id);
+    let (first, ok) = rows.first();
+    if !ok { return fail("find_by_id"); }
+    if !Str.eq(first.name.str_or(""), "Neo O'Connor'; DROP TABLE users; --") {
+        return fail("sql escape roundtrip");
+    }
+    if !first.get_bool_or("vip", false) { return fail("vip == true"); }
+
+    // 原生 SQLite RAII 自动 ROLLBACK + COMMIT
+    aborted_tx(orm, neo_id);
+    var notes = orm.repo("notes");
+    let (c0, _) = notes.count_all();
+    if c0 != 0 { return fail("RAII rollback count == 0"); }
+
+    let (tx, _) = orm.begin();
+    var n1 = JsonDoc.create();
+    n1.set_i64("user_id", neo_id);
+    n1.set_str("title", "Committed Note");
+    let (_, _) = tx.insert_doc("notes", n1);
+    if tx.commit().is_err() { return fail("tx commit"); }
+    let (c1, _) = notes.count_all();
+    if c1 != 1 { return fail("tx commit count == 1"); }
+
+    // Update & Delete
+    var patch = JsonDoc.create();
+    patch.set_i64("score", 100);
+    if users.update_by_id(neo_id, patch).is_err() { return fail("update_by_id"); }
+    let (after, _) = users.find_by_id(neo_id);
+    let (arow, aok) = after.first();
+    if !aok || arow.get_i64_or("score", 0) != 100 { return fail("score == 100"); }
+
+    if notes.delete_by_id(1).is_err() { return fail("delete_by_id"); }
+    let (c2, _) = notes.count_all();
+    if c2 != 0 { return fail("delete count == 0"); }
+
+    println("=== mirorm-sqlite (:memory: CGO sqlite3.c) ALL TESTS PASSED! ===");
+    return 0;
+}
